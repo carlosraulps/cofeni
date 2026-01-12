@@ -126,50 +126,7 @@ def plot_element_lines(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs,
         fname = os.path.basename(pfile)
         element = fname.split('_')[1] # PBAND_Element_UP.dat
         color = colors[idx % len(colors)]
-        
-        # Load PBAND data (UP only for simplicity/clarity in line plot, or we could avg)
-        # However, line plots for projected bands are tricky because 'projection' is a weight, not a new band path.
-        # BUT, the user requested "Plot the bands corresponding to each element". 
-        # Since bands are hybrid, we can only really color the 'entire' band if it's dominated by an element, 
-        # OR we just plot the bands AGAIN with that color and use alpha? 
-        # Prompt says: "Treat these as continuous lines... overlay them".
-        # A true "elemental line plot" is often just coloring the bands by weight, which is effectively a fatbands plot or a colormap line plot.
-        # Given "Logic: Element-Specific Line Plot", I will plot the standard bands again, but assign them to the element IF the element weight is high?
-        # No, that's complex to determine per-point.
-        # User note: "If a band is mixed, you may plot the dominant element's color or overlay them with slight transparency."
-        # Use simpler approach: Plot the band lines for each element 'weighted' by alpha is hard for line plot.
-        # Let's interpret this as: Just plot the lines in different colors for the LEGEND, but essentially we are just drawing lines.
-        # WAIT: PBAND files contain projection weights. They don't contain "different bands". The bands are the same.
-        # So "Plot the bands corresponding to each element" implies filtering? 
-        # Let's try to interpret "Element-Specific Line Plot" as simply drawing lines for each element found, maybe with some offset or just blindly overlaying?
-        # Actually, the user might mean "Segments of the band dominate by element X are colored X". This requires LineCollection with segments.
-        # Given constraint "Line Plot (ax.plot)", I will interpret this as: 
-        # Plot the lines for each element with valid projection data? 
-        # No, PBAND has the same k-points/energies. 
-        # Let's implement this as: Plotting the bands for each element source. 
-        # Since we can't easily segment with simple ax.plot, I will overlay lines with `alpha` based on their average weight? No, ax.plot is constant alpha.
-        # I will strictly follow "overlay them with slight transparency".
-        # This effectively means valid bands will just look like a mix of colors.
-        
-        # Since I can't easily extract "which band belongs to which element" without analyzing weights per band index:
-        # I will iterate through bands, calculate average weight for that band for this element, and if it's significant, plot it.
-        # BUT that's computationally heavy.
-        
-        # ALTERNATIVE: Just plot the standard bands once for EACH element with a unique color and low alpha. 
-        # This will blend colors where bands overlap (which is everywhere, since it's the same bands). 
-        # This satisfies "overlay them".
-        
         ax.plot([], [], color=color, label=element) # Legend entry
-        
-        # Just plot standard bands again with this element's color? That seems redundant.
-        # But maybe the user assumes different PBAND files have different band coordinates? (They don't usually, unless specific orbital selection shifts things?)
-        # For VASP, they are the same eigenvalues.
-        
-        # Let's do this: Plot the standard bands for EACH element, but use transparency.
-        # AND check if the PBAND file actually has content (it should).
-        # To make it slightly more useful, I'll filter: Only plot if the element has ANY weight > threshold? 
-        # No, "Treat these as continuous lines."
-        
         ax.plot(k_path, bands_up, c=color, lw=1.0, alpha=0.4) 
         ax.plot(k_path, bands_dw, c=color, lw=1.0, alpha=0.4, linestyle='-')
         
@@ -238,11 +195,22 @@ def plot_fatbands(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, syst
     plt.close()
     print(f"Saved: {out_path}")
 
-def collect_orbital_weights(target_dir, num_kpoints, num_bands):
-    """Aggregates weights for s, p, d, f orbitals from all PBAND files."""
-    orbital_map = {'s': [1], 'p': [3, 4, 5], 'd': [6, 7, 8, 9, 10], 'f': [11, 12, 13, 14, 15, 16, 17]}
-    weights_up = {orb: np.zeros((num_bands, num_kpoints)) for orb in orbital_map}
-    weights_dw = {orb: np.zeros((num_bands, num_kpoints)) for orb in orbital_map}
+def collect_element_specific_weights(target_dir, num_kpoints, num_bands):
+    """
+    Aggregates weights for specific orbitals based on element type.
+    - Cr, Co: Sum d-orbitals (cols 6-10)
+    - Cl: Sum p-orbitals (cols 3-5)
+    
+    Returns: Two dicts (up, dw) where key is Element Name (Cr, Co, Cl)
+    """
+    
+    # Define columns to sum (0-based indices from loadtxt)
+    # PBAND cols: 0=K, 1=E, 2=s, 3=py, 4=pz, 5=px, 6=dxy, 7=dyz, 8=dz2, 9=dxz, 10=x2-y2
+    idx_p = [3, 4, 5]
+    idx_d = [6, 7, 8, 9, 10]
+    
+    weights_up = {}
+    weights_dw = {}
 
     pband_pattern = os.path.join(target_dir, "PBAND_*_UP.dat")
     pband_files = glob.glob(pband_pattern)
@@ -252,22 +220,42 @@ def collect_orbital_weights(target_dir, num_kpoints, num_bands):
     except: return None, None
 
     for pfile_up in pband_files:
+        fname = os.path.basename(pfile_up)
+        # Assuming filename format PBAND_Element_UP.dat
+        try:
+            element = fname.split('_')[1]
+        except IndexError: continue
+
         pfile_dw = pfile_up.replace("UP.dat", "DW.dat")
         try:
             d_up = np.loadtxt(pfile_up)
             d_dw = np.loadtxt(pfile_dw) if os.path.exists(pfile_dw) else np.zeros_like(d_up)
         except: continue
         
-        for orb, cols in orbital_map.items():
-            valid = [c for c in cols if c < num_cols]
-            if not valid: continue
+        # Determine specific columns based on element
+        # Logic: Transition metals (Cr, Co, Fe, Ni, etc) -> d
+        # Logic: Halogens/Chalcogens (Cl, S, Br) -> p
+        # We start by initializing the entry if not exists
+        if element not in weights_up:
+            weights_up[element] = np.zeros((num_bands, num_kpoints))
+            weights_dw[element] = np.zeros((num_bands, num_kpoints))
             
-            # Reshape standard VASP data (Band-major) to (num_bands, num_kpoints)
-            w_up = np.sum(d_up[:, valid], axis=1).reshape((num_bands, num_kpoints))
-            w_dw = np.sum(d_dw[:, valid], axis=1).reshape((num_bands, num_kpoints))
-            
-            weights_up[orb] += w_up
-            weights_dw[orb] += w_dw
+        target_cols = []
+        if element in ['Cr', 'Co', 'Fe', 'Ni', 'Mn', 'V', 'Ti']:
+            target_cols = idx_d
+        elif element in ['Cl', 'S', 'O', 'Se', 'Br', 'I', 'F']:
+            target_cols = idx_p
+        
+        # Validate columns exist
+        valid = [c for c in target_cols if c < num_cols]
+        if not valid: continue
+        
+        # Sum and Reshape
+        w_up = np.sum(d_up[:, valid], axis=1).reshape((num_bands, num_kpoints))
+        w_dw = np.sum(d_dw[:, valid], axis=1).reshape((num_bands, num_kpoints))
+        
+        weights_up[element] += w_up
+        weights_dw[element] += w_dw
             
     return weights_up, weights_dw
 
@@ -277,24 +265,27 @@ def plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_loc
     
     n_k = len(k_path)
     n_bands = bands_up.shape[1]
-    w_up_dict, w_dw_dict = collect_orbital_weights(target_dir, n_k, n_bands)
+    w_up_dict, w_dw_dict = collect_element_specific_weights(target_dir, n_k, n_bands)
     
     if not w_up_dict:
         print("No orbital weights found. Skipping Figure 4.")
         return
 
-    palette = {'s': '#2ca02c', 'p': '#9467bd', 'd': '#d62728', 'f': '#1f77b4'}
+    # Configuration: Z-Order, Colors, Labels
+    # Order: Cl (1) -> Cr (2) -> Co (3) to put metals on top
+    plot_config = {
+        'Cl': {'color': '#2ca02c', 'label': r'Cl ($3p$)', 'zorder': 1}, # Green
+        'Cr': {'color': '#1f77b4', 'label': r'Cr ($3d$)', 'zorder': 2}, # Blue
+        'Co': {'color': '#d62728', 'label': r'Co ($3d$)', 'zorder': 3}  # Red
+    }
+    
     fig, ax = plt.subplots(figsize=(8, 10))
     
     # Transpose bands to (N_bands, N_k)
     b_up_T = bands_up.T
     b_dw_T = bands_dw.T
     
-    # Handle duplicates in K-path (interpolator requires strictly increasing x)
-    # We add a tiny epsilon to duplicates to preserve them in the path but satisfy the interpolator,
-    # OR we just filter them. Band paths often double-back or zero-distance at jump points.
-    # Safe robust method: Filter uniqueness.
-    
+    # Handle duplicates in K-path
     unique_mask = np.concatenate(([True], np.diff(k_path) > 1e-9))
     k_unique = k_path[unique_mask]
     b_up_unique = b_up_T[:, unique_mask]
@@ -308,25 +299,32 @@ def plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_loc
         e_dense_up = spl_e_up(k_dense)
         e_dense_dw = spl_e_dw(k_dense)
         
-        for orb, color in palette.items():
-            if orb not in w_up_dict: continue
+        # Iterate in specific Z-order
+        sorted_elements = sorted(plot_config.keys(), key=lambda x: plot_config[x]['zorder'])
+        
+        for elem in sorted_elements:
+            if elem not in w_up_dict: continue
+            
+            style = plot_config[elem]
             
             # Filter weights with same unique mask
-            vals_up = w_up_dict[orb][b_idx][unique_mask]
-            vals_dw = w_dw_dict[orb][b_idx][unique_mask]
+            vals_up = w_up_dict[elem][b_idx][unique_mask]
+            vals_dw = w_dw_dict[elem][b_idx][unique_mask]
             
             if np.max(vals_up) > 0.01:
                 spl_w_up = make_interp_spline(k_unique, vals_up, k=3)
                 w_dense_up = np.clip(spl_w_up(k_dense), 0, None)
                 ax.scatter(k_dense, e_dense_up, s=w_dense_up * SCALE_FACTOR,
-                           c=color, alpha=0.15, edgecolors='none', marker='o',
-                           label=f'{orb}-orbital' if (b_idx==0) else "")
+                           c=style['color'], alpha=0.15, edgecolors='none', marker='o',
+                           zorder=style['zorder'],
+                           label=style['label'] if (b_idx==0) else "")
                            
             if np.max(vals_dw) > 0.01:
                 spl_w_dw = make_interp_spline(k_unique, vals_dw, k=3)
                 w_dense_dw = np.clip(spl_w_dw(k_dense), 0, None)
                 ax.scatter(k_dense, e_dense_dw, s=w_dense_dw * SCALE_FACTOR,
-                           c=color, alpha=0.15, edgecolors='none', marker='o')
+                           c=style['color'], alpha=0.15, edgecolors='none', marker='o',
+                           zorder=style['zorder'])
 
     setup_plot(ax, k_path, k_labels, k_locs, f'{system_title} - Orbital Ribbons', r'$E - E_F$ (eV)')
     
