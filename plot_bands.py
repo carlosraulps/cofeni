@@ -262,11 +262,7 @@ def collect_orbital_weights(target_dir, num_kpoints, num_bands):
             valid = [c for c in cols if c < num_cols]
             if not valid: continue
             
-            # PBAND is (n_k * n_bands, columns). We need (n_bands, n_k).
-            # VASP PBAND usually lists all K for Band 1, then all K for Band 2.
-            # reshaping with order='C' (default) does (Band, K) if the file is stacked that way.
-            # If standard VASP: Band 1 K1..Kn, Band 2 K1..Kn -> X.reshape(n_bands, n_k)
-            
+            # Reshape standard VASP data (Band-major) to (num_bands, num_kpoints)
             w_up = np.sum(d_up[:, valid], axis=1).reshape((num_bands, num_kpoints))
             w_dw = np.sum(d_dw[:, valid], axis=1).reshape((num_bands, num_kpoints))
             
@@ -294,28 +290,40 @@ def plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_loc
     b_up_T = bands_up.T
     b_dw_T = bands_dw.T
     
+    # Handle duplicates in K-path (interpolator requires strictly increasing x)
+    # We add a tiny epsilon to duplicates to preserve them in the path but satisfy the interpolator,
+    # OR we just filter them. Band paths often double-back or zero-distance at jump points.
+    # Safe robust method: Filter uniqueness.
+    
+    unique_mask = np.concatenate(([True], np.diff(k_path) > 1e-9))
+    k_unique = k_path[unique_mask]
+    b_up_unique = b_up_T[:, unique_mask]
+    b_dw_unique = b_dw_T[:, unique_mask]
+    
     k_dense = np.linspace(k_path.min(), k_path.max(), 500)
     
     for b_idx in range(n_bands):
-        spl_e_up = make_interp_spline(k_path, b_up_T[b_idx], k=3)
-        spl_e_dw = make_interp_spline(k_path, b_dw_T[b_idx], k=3)
+        spl_e_up = make_interp_spline(k_unique, b_up_unique[b_idx], k=3)
+        spl_e_dw = make_interp_spline(k_unique, b_dw_unique[b_idx], k=3)
         e_dense_up = spl_e_up(k_dense)
         e_dense_dw = spl_e_dw(k_dense)
         
         for orb, color in palette.items():
             if orb not in w_up_dict: continue
-            vals_up = w_up_dict[orb][b_idx]
-            vals_dw = w_dw_dict[orb][b_idx]
+            
+            # Filter weights with same unique mask
+            vals_up = w_up_dict[orb][b_idx][unique_mask]
+            vals_dw = w_dw_dict[orb][b_idx][unique_mask]
             
             if np.max(vals_up) > 0.01:
-                spl_w_up = make_interp_spline(k_path, vals_up, k=3)
+                spl_w_up = make_interp_spline(k_unique, vals_up, k=3)
                 w_dense_up = np.clip(spl_w_up(k_dense), 0, None)
                 ax.scatter(k_dense, e_dense_up, s=w_dense_up * SCALE_FACTOR,
                            c=color, alpha=0.15, edgecolors='none', marker='o',
                            label=f'{orb}-orbital' if (b_idx==0) else "")
                            
             if np.max(vals_dw) > 0.01:
-                spl_w_dw = make_interp_spline(k_path, vals_dw, k=3)
+                spl_w_dw = make_interp_spline(k_unique, vals_dw, k=3)
                 w_dense_dw = np.clip(spl_w_dw(k_dense), 0, None)
                 ax.scatter(k_dense, e_dense_dw, s=w_dense_dw * SCALE_FACTOR,
                            c=color, alpha=0.15, edgecolors='none', marker='o')
@@ -347,7 +355,6 @@ def main():
     plot_spin(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title)
     plot_element_lines(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title)
     plot_fatbands(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title)
-    plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title)
     plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title)
     
     print("Done.")
