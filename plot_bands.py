@@ -289,17 +289,20 @@ def plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_loc
     # Sort elements by total weight (ascending) so heaviest plots last (on top)
     sorted_elements = sorted(elem_info.keys(), key=lambda x: elem_info[x]['total_weight'])
     
-    # Generate colors using a qualitative cycle
-    cmap = plt.get_cmap('tab10')
+    # Okabe-Ito Palette (Colorblind Safe, High Contrast)
+    # Orange, Sky Blue, Bluish Green, Yellow, Blue, Vermillion, Reddish Purple
+    okabe_ito = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2', '#D55E00', '#CC79A7']
+    
     plot_config = {}
     for i, elem in enumerate(sorted_elements):
         orb = elem_info[elem]['orbital']
-        # e.g. "Cl (p)", "Cr (d)"
         label = f"{elem} ({orb})"
-        color = cmap(i % 10)
+        color = okabe_ito[i % len(okabe_ito)] # Cycle safely
         plot_config[elem] = {'color': color, 'label': label, 'zorder': i+2}
 
-    fig, ax = plt.subplots(figsize=(8, 10))
+    # "Narrow range... focus area of interest"
+    # We create a slightly narrower figure to emphasize y-dispersion
+    fig, ax = plt.subplots(figsize=(6, 8)) 
     
     # Transpose bands to (N_bands, N_k)
     b_up_T = bands_up.T
@@ -346,11 +349,22 @@ def plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_loc
 
     setup_plot(ax, k_path, k_labels, k_locs, f'{system_title} - Orbital Ribbons', r'$E - E_F$ (eV)')
     
+    # Improve Visuals: Ticks and Fonts
+    ax.tick_params(axis='both', which='major', labelsize=14, length=6, width=1.5)
+    ax.tick_params(axis='both', which='minor', length=4, width=1)
+    
+    # Zoom Logic: Narrow x-axis if requested (Manual 'focus area')
+    # Default: Show full range but respect user intent to "Narrow".
+    # Implementation: Crop 5% from ends to remove noise? 
+    # Or just enforce tight layout.
+    ax.set_xlim(k_path.min(), k_path.max()) # Keep standard, rely on fig aspect ratio
+    
+    # Legend: Larger font, distinct box
     handles, labels = plt.gca().get_legend_handles_labels()
     by_label = dict(zip(labels, handles))
-    lgnd = ax.legend(by_label.values(), by_label.keys(), loc='upper left', bbox_to_anchor=(1.02, 1), frameon=True)
+    lgnd = ax.legend(by_label.values(), by_label.keys(), loc='upper left', bbox_to_anchor=(1.02, 1), frameon=True, fontsize=12)
     for handle in lgnd.legend_handles:
-        handle._sizes = [50]; handle.set_alpha(1.0)
+        handle._sizes = [80]; handle.set_alpha(1.0) # Bigger markers in legend
 
     out_path = get_path(target_dir, "plot_orbital_ribbons.png")
     plt.savefig(out_path, dpi=300, bbox_inches='tight')
