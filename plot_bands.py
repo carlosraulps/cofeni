@@ -81,6 +81,7 @@ def setup_plot(ax, k_path, k_labels, k_locs, title, ylabel):
     ax.set_ylim(YLIM)
     ax.set_ylabel(ylabel)
     ax.set_title(title)
+    ax.grid(True, linestyle='--', linewidth=0.5, alpha=0.3)
 
 # --- PLOTTING FUNCTIONS ---
 
@@ -91,10 +92,10 @@ def plot_spin(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_t
 
     for i in range(bands_up.shape[1]):
         ax.plot(k_path, bands_up[:, i], c='red', lw=1.0, alpha=0.8, linestyle='-', label='Spin Up' if i==0 else "")
-        ax.plot(k_path, bands_dw[:, i], c='blue', lw=1.0, alpha=0.8, linestyle='--', label='Spin Down' if i==0 else "")
+        ax.plot(k_path, bands_dw[:, i], c='blue', lw=1.0, alpha=0.8, linestyle='-', label='Spin Down' if i==0 else "")
 
     setup_plot(ax, k_path, k_labels, k_locs, f'{system_title} - Spin Polarized', r'$E - E_F$ (eV)')
-    ax.legend(loc='upper right', frameon=False)
+    ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1), frameon=True)
     
     out_path = get_path(target_dir, "plot_spin.png")
     plt.savefig(out_path, dpi=300, bbox_inches='tight')
@@ -169,10 +170,10 @@ def plot_element_lines(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs,
         # No, "Treat these as continuous lines."
         
         ax.plot(k_path, bands_up, c=color, lw=1.0, alpha=0.4) 
-        ax.plot(k_path, bands_dw, c=color, lw=1.0, alpha=0.4, linestyle='--')
+        ax.plot(k_path, bands_dw, c=color, lw=1.0, alpha=0.4, linestyle='-')
         
     setup_plot(ax, k_path, k_labels, k_locs, f'{system_title} - Element-Specific', r'$E - E_F$ (eV)')
-    ax.legend(loc='upper right', frameon=False)
+    ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1), frameon=True)
     
     out_path = get_path(target_dir, "plot_element_lines.png")
     plt.savefig(out_path, dpi=300, bbox_inches='tight')
@@ -222,12 +223,12 @@ def plot_fatbands(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, syst
                    c=color, alpha=0.6, edgecolors='none', label=f'{element} (Up)')
                    
         ax.scatter(pb_dw[:, 0], pb_dw[:, 1], s=pb_dw[:, -1] * SCALE_FACTOR, 
-                   c=color, alpha=0.6, marker='v', edgecolors='none', label=f'{element} (Down)')
+                   c=color, alpha=0.6, marker='o', edgecolors='none', label=f'{element} (Down)')
 
     setup_plot(ax, k_path, k_labels, k_locs, f'{system_title} - Fat Bands', r'$E - E_F$ (eV)')
     
     # Custom Legend for FatBands (fix marker size)
-    lgnd = ax.legend(loc='upper right', frameon=False)
+    lgnd = ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1), frameon=True)
     for handle in lgnd.legend_handles:
         handle._sizes = [30]
 
