@@ -8,8 +8,8 @@ from scipy.interpolate import make_interp_spline
 
 # --- CONFIGURATION ---
 SCALE_FACTOR = 50  # Control visual weight of fat bands
-YLIM = [-1.5, 1.5] # Energy range (eV)
-FIG_SIZE = (6, 8)  # Standard figure size
+YLIM = [-2.5, 2.5] # Energy range (eV)
+FIG_SIZE = (4, 8)  # Standard figure size
 
 # Enable LaTeX rendering
 plt.rc('text', usetex=True)
@@ -150,7 +150,7 @@ def plot_fatbands(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, syst
         print("No PBAND files found. Skipping Fat Bands.")
         return
 
-    fig, ax = plt.subplots(figsize=(8, 10)) # Slightly wider/taller
+    fig, ax = plt.subplots(figsize=FIG_SIZE) # Standard figure size
     colors = ['#E63946', '#1D3557', '#2A9D8F', '#E9C46A', '#F4A261', '#264653']
     
     # Background lines
@@ -302,7 +302,7 @@ def plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_loc
 
     # "Narrow range... focus area of interest"
     # We create a slightly narrower figure to emphasize y-dispersion
-    fig, ax = plt.subplots(figsize=(6, 8)) 
+    fig, ax = plt.subplots(figsize=FIG_SIZE) 
     
     # Transpose bands to (N_bands, N_k)
     b_up_T = bands_up.T
@@ -380,6 +380,8 @@ def main():
     
     k_labels, k_locs = get_klabels(target_dir)
     k_path, bands_up, bands_dw = load_standard_bands(target_dir)
+
+
     
     # Generate Plots
     plot_spin(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title)
