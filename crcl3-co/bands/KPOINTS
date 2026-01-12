@@ -1,0 +1,12 @@
+K-Path Gamma-M-K-Gamma for CrCl3
+20               ! Número de puntos entre cada nodo (resolución)
+Line-mode        ! Modo línea para bandas
+Reciprocal       ! Coordenadas fraccionarias
+0.00000  0.00000  0.00000    ! Gamma
+0.50000  0.00000  0.00000    ! M
+
+0.50000  0.00000  0.00000    ! M
+0.33333  0.33333  0.00000    ! K
+
+0.33333  0.33333  0.00000    ! K
+0.00000  0.00000  0.00000    ! Gamma

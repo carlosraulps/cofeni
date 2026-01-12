@@ -1,0 +1,13 @@
+#!/bin/bash
+
+#SBATCH -J CCFB # Job name
+#SBATCH -o job.%j.out          # Name of stdout output file (%j expands to jobId) um log
+#SBATCH --nodes=1                   # Total number of nodes requested
+#SBATCH --ntasks=16                # Total number of mpi tasks requested
+#SBATCH --time=168:00:00            # Run time (hh:mm:ss) 
+#SBATCH -p normal # fila
+
+# Launch MPI-based executable
+export OMP_NUM_THREADS=1
+
+mpirun -np $SLURM_NTASKS vasp_std > run.log 2>&1 

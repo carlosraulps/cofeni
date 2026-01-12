@@ -1,0 +1,20 @@
+# Ignore everything by default
+*
+
+# Do not ignore directories, otherwise we can't look inside them for allowed files
+!*/
+
+# Whitelist specific extensions
+!*.py
+!*.dat
+!*.md
+
+# Whitelist specific filenames
+!INCAR
+!POSCAR
+!KPOINTS
+!job
+!run.log
+
+# Also keep .gitignore itself
+!.gitignore
