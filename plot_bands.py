@@ -4,6 +4,7 @@ import glob
 import re
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.interpolate import make_interp_spline
 
 # --- CONFIGURATION ---
 SCALE_FACTOR = 50  # Control visual weight of fat bands
@@ -237,6 +238,101 @@ def plot_fatbands(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, syst
     plt.close()
     print(f"Saved: {out_path}")
 
+def collect_orbital_weights(target_dir, num_kpoints, num_bands):
+    """Aggregates weights for s, p, d, f orbitals from all PBAND files."""
+    orbital_map = {'s': [1], 'p': [3, 4, 5], 'd': [6, 7, 8, 9, 10], 'f': [11, 12, 13, 14, 15, 16, 17]}
+    weights_up = {orb: np.zeros((num_bands, num_kpoints)) for orb in orbital_map}
+    weights_dw = {orb: np.zeros((num_bands, num_kpoints)) for orb in orbital_map}
+
+    pband_pattern = os.path.join(target_dir, "PBAND_*_UP.dat")
+    pband_files = glob.glob(pband_pattern)
+    if not pband_files: return None, None
+    try:
+        num_cols = np.loadtxt(pband_files[0]).shape[1]
+    except: return None, None
+
+    for pfile_up in pband_files:
+        pfile_dw = pfile_up.replace("UP.dat", "DW.dat")
+        try:
+            d_up = np.loadtxt(pfile_up)
+            d_dw = np.loadtxt(pfile_dw) if os.path.exists(pfile_dw) else np.zeros_like(d_up)
+        except: continue
+        
+        for orb, cols in orbital_map.items():
+            valid = [c for c in cols if c < num_cols]
+            if not valid: continue
+            
+            # PBAND is (n_k * n_bands, columns). We need (n_bands, n_k).
+            # VASP PBAND usually lists all K for Band 1, then all K for Band 2.
+            # reshaping with order='C' (default) does (Band, K) if the file is stacked that way.
+            # If standard VASP: Band 1 K1..Kn, Band 2 K1..Kn -> X.reshape(n_bands, n_k)
+            
+            w_up = np.sum(d_up[:, valid], axis=1).reshape((num_bands, num_kpoints))
+            w_dw = np.sum(d_dw[:, valid], axis=1).reshape((num_bands, num_kpoints))
+            
+            weights_up[orb] += w_up
+            weights_dw[orb] += w_dw
+            
+    return weights_up, weights_dw
+
+def plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title):
+    """Figure 4: Interpolated Smooth Ribbon Plot (Orbital-Specific)."""
+    print("Generating Figure 4: Smooth Orbital Ribbons...")
+    
+    n_k = len(k_path)
+    n_bands = bands_up.shape[1]
+    w_up_dict, w_dw_dict = collect_orbital_weights(target_dir, n_k, n_bands)
+    
+    if not w_up_dict:
+        print("No orbital weights found. Skipping Figure 4.")
+        return
+
+    palette = {'s': '#2ca02c', 'p': '#9467bd', 'd': '#d62728', 'f': '#1f77b4'}
+    fig, ax = plt.subplots(figsize=(8, 10))
+    
+    # Transpose bands to (N_bands, N_k)
+    b_up_T = bands_up.T
+    b_dw_T = bands_dw.T
+    
+    k_dense = np.linspace(k_path.min(), k_path.max(), 500)
+    
+    for b_idx in range(n_bands):
+        spl_e_up = make_interp_spline(k_path, b_up_T[b_idx], k=3)
+        spl_e_dw = make_interp_spline(k_path, b_dw_T[b_idx], k=3)
+        e_dense_up = spl_e_up(k_dense)
+        e_dense_dw = spl_e_dw(k_dense)
+        
+        for orb, color in palette.items():
+            if orb not in w_up_dict: continue
+            vals_up = w_up_dict[orb][b_idx]
+            vals_dw = w_dw_dict[orb][b_idx]
+            
+            if np.max(vals_up) > 0.01:
+                spl_w_up = make_interp_spline(k_path, vals_up, k=3)
+                w_dense_up = np.clip(spl_w_up(k_dense), 0, None)
+                ax.scatter(k_dense, e_dense_up, s=w_dense_up * SCALE_FACTOR,
+                           c=color, alpha=0.15, edgecolors='none', marker='o',
+                           label=f'{orb}-orbital' if (b_idx==0) else "")
+                           
+            if np.max(vals_dw) > 0.01:
+                spl_w_dw = make_interp_spline(k_path, vals_dw, k=3)
+                w_dense_dw = np.clip(spl_w_dw(k_dense), 0, None)
+                ax.scatter(k_dense, e_dense_dw, s=w_dense_dw * SCALE_FACTOR,
+                           c=color, alpha=0.15, edgecolors='none', marker='o')
+
+    setup_plot(ax, k_path, k_labels, k_locs, f'{system_title} - Orbital Ribbons', r'$E - E_F$ (eV)')
+    
+    handles, labels = plt.gca().get_legend_handles_labels()
+    by_label = dict(zip(labels, handles))
+    lgnd = ax.legend(by_label.values(), by_label.keys(), loc='upper left', bbox_to_anchor=(1.02, 1), frameon=True)
+    for handle in lgnd.legend_handles:
+        handle._sizes = [50]; handle.set_alpha(1.0)
+
+    out_path = get_path(target_dir, "plot_orbital_ribbons.png")
+    plt.savefig(out_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"Saved: {out_path}")
+
 def main():
     target_dir = sys.argv[1] if len(sys.argv) > 1 else "."
     print(f"Processing directory: {target_dir}")
@@ -251,6 +347,8 @@ def main():
     plot_spin(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title)
     plot_element_lines(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title)
     plot_fatbands(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title)
+    plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title)
+    plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title)
     
     print("Done.")
 
