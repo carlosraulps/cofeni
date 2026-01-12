@@ -195,90 +195,110 @@ def plot_fatbands(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, syst
     plt.close()
     print(f"Saved: {out_path}")
 
-def collect_element_specific_weights(target_dir, num_kpoints, num_bands):
+def collect_auto_orbital_weights(target_dir, num_kpoints, num_bands):
     """
-    Aggregates weights for specific orbitals based on element type.
-    - Cr, Co: Sum d-orbitals (cols 6-10)
-    - Cl: Sum p-orbitals (cols 3-5)
-    
-    Returns: Two dicts (up, dw) where key is Element Name (Cr, Co, Cl)
+    Auto-detects the dominant orbital (s, p, d, f) for each element and aggregates weights.
+    Returns:
+        - weights_up, weights_dw: Dicts {Element: (n_bands, n_k)}
+        - element_info: Dict {Element: {'orbital': 'd', 'total_weight': float}}
     """
+    # Column definition (0-based)
+    # 0:k, 1:E, 2:s
+    # 3-5: p
+    # 6-10: d
+    # 11-17: f
     
-    # Define columns to sum (0-based indices from loadtxt)
-    # PBAND cols: 0=K, 1=E, 2=s, 3=py, 4=pz, 5=px, 6=dxy, 7=dyz, 8=dz2, 9=dxz, 10=x2-y2
-    idx_p = [3, 4, 5]
-    idx_d = [6, 7, 8, 9, 10]
+    orb_cols = {
+        's': [2],
+        'p': [3, 4, 5],
+        'd': [6, 7, 8, 9, 10],
+        'f': [11, 12, 13, 14, 15, 16, 17]
+    }
     
     weights_up = {}
     weights_dw = {}
+    element_info = {}
 
     pband_pattern = os.path.join(target_dir, "PBAND_*_UP.dat")
     pband_files = glob.glob(pband_pattern)
-    if not pband_files: return None, None
+    if not pband_files: return None, None, None
+    
     try:
         num_cols = np.loadtxt(pband_files[0]).shape[1]
-    except: return None, None
+    except: return None, None, None
 
     for pfile_up in pband_files:
         fname = os.path.basename(pfile_up)
-        # Assuming filename format PBAND_Element_UP.dat
         try:
             element = fname.split('_')[1]
         except IndexError: continue
-
+        
         pfile_dw = pfile_up.replace("UP.dat", "DW.dat")
         try:
             d_up = np.loadtxt(pfile_up)
             d_dw = np.loadtxt(pfile_dw) if os.path.exists(pfile_dw) else np.zeros_like(d_up)
         except: continue
         
-        # Determine specific columns based on element
-        # Logic: Transition metals (Cr, Co, Fe, Ni, etc) -> d
-        # Logic: Halogens/Chalcogens (Cl, S, Br) -> p
-        # We start by initializing the entry if not exists
-        if element not in weights_up:
-            weights_up[element] = np.zeros((num_bands, num_kpoints))
-            weights_dw[element] = np.zeros((num_bands, num_kpoints))
-            
-        target_cols = []
-        if element in ['Cr', 'Co', 'Fe', 'Ni', 'Mn', 'V', 'Ti']:
-            target_cols = idx_d
-        elif element in ['Cl', 'S', 'O', 'Se', 'Br', 'I', 'F']:
-            target_cols = idx_p
+        # 1. Determine Dominant Orbital
+        best_orb = 's'
+        max_w = -1.0
         
-        # Validate columns exist
-        valid = [c for c in target_cols if c < num_cols]
-        if not valid: continue
+        # Calculate total weight for each orbital type to decide winner
+        # We use Up+Down for decision
+        for orb, cols in orb_cols.items():
+            valid = [c for c in cols if c < num_cols]
+            if not valid: continue
+            
+            # Sum entire file for this orbital
+            w_total = np.sum(d_up[:, valid]) + np.sum(d_dw[:, valid])
+            if w_total > max_w:
+                max_w = w_total
+                best_orb = orb
+        
+        # Store metadata
+        element_info[element] = {'orbital': best_orb, 'total_weight': max_w}
+        
+        # 2. Extract Data for Dominant Orbital
+        target_cols = [c for c in orb_cols[best_orb] if c < num_cols]
+        if not target_cols: continue
         
         # Sum and Reshape
-        w_up = np.sum(d_up[:, valid], axis=1).reshape((num_bands, num_kpoints))
-        w_dw = np.sum(d_dw[:, valid], axis=1).reshape((num_bands, num_kpoints))
+        w_up = np.sum(d_up[:, target_cols], axis=1).reshape((num_bands, num_kpoints))
+        w_dw = np.sum(d_dw[:, target_cols], axis=1).reshape((num_bands, num_kpoints))
         
-        weights_up[element] += w_up
-        weights_dw[element] += w_dw
+        weights_up[element] = w_up
+        weights_dw[element] = w_dw
             
-    return weights_up, weights_dw
+    return weights_up, weights_dw, element_info
 
 def plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_locs, system_title):
     """Figure 4: Interpolated Smooth Ribbon Plot (Orbital-Specific)."""
-    print("Generating Figure 4: Smooth Orbital Ribbons...")
+    print("Generating Figure 4: Smooth Orbital Ribbons (Auto-Detected)...")
     
     n_k = len(k_path)
     n_bands = bands_up.shape[1]
-    w_up_dict, w_dw_dict = collect_element_specific_weights(target_dir, n_k, n_bands)
+    
+    # Auto-detect orbitals
+    w_up_dict, w_dw_dict, elem_info = collect_auto_orbital_weights(target_dir, n_k, n_bands)
     
     if not w_up_dict:
         print("No orbital weights found. Skipping Figure 4.")
         return
 
-    # Configuration: Z-Order, Colors, Labels
-    # Order: Cl (1) -> Cr (2) -> Co (3) to put metals on top
-    plot_config = {
-        'Cl': {'color': '#2ca02c', 'label': r'Cl ($3p$)', 'zorder': 1}, # Green
-        'Cr': {'color': '#1f77b4', 'label': r'Cr ($3d$)', 'zorder': 2}, # Blue
-        'Co': {'color': '#d62728', 'label': r'Co ($3d$)', 'zorder': 3}  # Red
-    }
+    # Dynamic Configuration
+    # Sort elements by total weight (ascending) so heaviest plots last (on top)
+    sorted_elements = sorted(elem_info.keys(), key=lambda x: elem_info[x]['total_weight'])
     
+    # Generate colors using a qualitative cycle
+    cmap = plt.get_cmap('tab10')
+    plot_config = {}
+    for i, elem in enumerate(sorted_elements):
+        orb = elem_info[elem]['orbital']
+        # e.g. "Cl (p)", "Cr (d)"
+        label = f"{elem} ({orb})"
+        color = cmap(i % 10)
+        plot_config[elem] = {'color': color, 'label': label, 'zorder': i+2}
+
     fig, ax = plt.subplots(figsize=(8, 10))
     
     # Transpose bands to (N_bands, N_k)
@@ -299,9 +319,7 @@ def plot_orbital_ribbons(target_dir, k_path, bands_up, bands_dw, k_labels, k_loc
         e_dense_up = spl_e_up(k_dense)
         e_dense_dw = spl_e_dw(k_dense)
         
-        # Iterate in specific Z-order
-        sorted_elements = sorted(plot_config.keys(), key=lambda x: plot_config[x]['zorder'])
-        
+        # Iterate in sorted Z-order
         for elem in sorted_elements:
             if elem not in w_up_dict: continue
             
