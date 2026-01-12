@@ -42,14 +42,22 @@ The repository is organized by dopant, with specific subdirectories for differen
 ## Data Analysis and Visualization
 
 ### Band Structure Plotting
-The `plot_bands.py` script is provided to visualize the electronic band structure. It supports:
-- **Standard Band Plot:** Displays spin-up (red) and spin-down (blue) bands.
-- **Projected "Fat" Bands:** Overlay of atomic orbital contributions on the band structure.
+The `plot_bands.py` script is a comprehensive visualization tool that generates four distinct plot types:
+1.  **Spin Polarized Plot (Figure 1):** Traditional energy vs k-path showing Up (red) and Down (blue) spin channels.
+2.  **Element-Specific Lines (Figure 2):** Color-codes bands based on elemental identity.
+3.  **Projected "Fat" Bands (Figure 3):** Uses scatter counts to represent orbital weights, allowing analysis of hybridization.
+4.  **Orbital Ribbon Plots (Figure 4):** Publication-quality plots using cubic spline interpolation to generate smooth, glowing "ribbons" for specific orbitals.
+
+#### Core Features
+- **Specific Orbital Mapping:** Automatically sums relevant orbitals for key elements (e.g., d-orbitals for Cr/Co, p-orbitals for Cl).
+- **Publication Ready:** Uses `FIG_SIZE = (4, 8)` for a narrow, vertical layout typical of electronic structure publications.
+- **Auto-Styling:** Reads structure information from `POSCAR` to generate LaTeX-formatted titles like $Cr_{8}Cl_{24}Co_{1}$ and symmetry markers from `KLABELS`.
+- **Flexible Range:** Default energy window set to `YLIM = [-2.5, 2.5]` eV relative to the Fermi level.
 
 #### Requirements
 - Python 3.x
-- NumPy
-- Matplotlib
+- NumPy, SciPy (for splines), Matplotlib
+- LaTeX installation (highly recommended for font rendering)
 
 #### Usage
 To generate plots for a specific system, navigate to its `bands` directory and run:
